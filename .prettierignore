@@ -9,3 +9,4 @@ bench/results.json
 bench/lookups.json
 bench/stores.json
 bench/growth.json
+viewer/www/viewer.*

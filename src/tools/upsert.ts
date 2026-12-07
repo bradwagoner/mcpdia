@@ -43,6 +43,7 @@ export function registerUpsert({ server, store, ctx }: Deps): void {
         for (const l of out.links) lines.push(...linkLines(l));
         if (out.parentHint) lines.push(out.parentHint);
         if (out.summaryHint) lines.push(out.summaryHint);
+        if (out.growthHint) lines.push(out.growthHint);
         return lines.join('\n');
       }),
   );

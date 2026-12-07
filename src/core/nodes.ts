@@ -2,7 +2,7 @@ import type { Context } from '../context.js';
 import type { GraphStore, NodeRecord } from '../store/GraphStore.js';
 import { UserError } from './errors.js';
 import { displayKey, parseRef, type Ref } from './keys.js';
-import { CONFLICTS_WITH } from './starters.js';
+import { CONFLICTS_WITH, WARNING_TYPE, WARNS_ABOUT } from './housekeeping.js';
 
 /** Looks a ref up and hides nodes outside the caller's namespaces. Any status. */
 export async function findNode(ctx: Context, store: GraphStore, ref: Ref): Promise<NodeRecord | null> {
@@ -53,6 +53,38 @@ export async function openConflicts(
   for (const [id, from] of into) {
     const visible = from.find((f) => ctx.namespaces.includes(f.namespace));
     if (visible) out.set(id, displayKey(ctx, visible.namespace, visible.key));
+  }
+  return out;
+}
+
+/** Open graph warnings on a node: the checks that raised them and the warning keys. */
+export interface NodeWarnings {
+  checks: string[];
+  keys: string[];
+}
+
+/**
+ * Open graph warnings on these nodes (ADR 0028): node id → checks and warning keys.
+ * One query for the whole list; a node with none is left out, so a clean graph adds nothing.
+ */
+export async function openWarnings(
+  ctx: Context,
+  store: GraphStore,
+  nodes: NodeRecord[],
+): Promise<Map<string, NodeWarnings>> {
+  if (nodes.length === 0) return new Map();
+  const into = await store.linksInto(
+    nodes.map((n) => n.id),
+    WARNS_ABOUT,
+  );
+  const out = new Map<string, NodeWarnings>();
+  const prefix = `${WARNING_TYPE}/`;
+  for (const [id, from] of into) {
+    const visible = from.filter((f) => ctx.namespaces.includes(f.namespace) && f.key.startsWith(prefix));
+    if (!visible.length) continue;
+    // Keys are graph-warning/<check>/<node key>, so the check is the second part.
+    const checks = [...new Set(visible.map((f) => f.key.slice(prefix.length).split('/')[0]!))];
+    out.set(id, { checks, keys: visible.map((f) => displayKey(ctx, f.namespace, f.key)) });
   }
   return out;
 }

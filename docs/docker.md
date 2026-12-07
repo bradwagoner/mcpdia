@@ -50,6 +50,8 @@ Without `MCPDIA_DATABASE_URL` the server uses SQLite at `/data/mcpdia.db`.
 
 Metrics with Compose: `MCPDIA_METRICS=1 docker compose up -d`. The log is in the `mcpdia-data` volume; `docker compose exec mcpdia cat /data/mcpdia-metrics.jsonl` prints it.
 
+Backups: `docker compose exec mcpdia node dist/index.js backup` (or the `maintain` tool) writes a full copy, version history included, to `/data/backups` in the `mcpdia-data` volume. On Postgres it's a `pg_dump` file; restore it into an empty database with `psql`.
+
 Export works inside the container too: `docker compose exec mcpdia node dist/index.js export --out /data/graph.jsonl`, then `docker compose cp mcpdia:/data/graph.jsonl .` to copy it out. Use `--out` rather than a `>` redirect: Windows PowerShell 5.1 writes redirects as UTF-16.
 
 ## Load this graph into your own MCPdia

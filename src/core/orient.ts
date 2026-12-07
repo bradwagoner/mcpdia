@@ -1,5 +1,6 @@
 import type { Context } from '../context.js';
 import type { GraphStore, NodeRecord } from '../store/GraphStore.js';
+import { HOUSEKEEPING_TYPES } from './housekeeping.js';
 import { parseRef } from './keys.js';
 import { findNode } from './nodes.js';
 import { search } from './search.js';
@@ -43,7 +44,14 @@ export async function orient(ctx: Context, store: GraphStore, input: { focus?: s
   const topTypes = settings.topTypes ?? shape.topTypes;
   const focusOn = settings.focus ?? shape.focus;
 
-  const stats = await store.stats(ctx.namespaces);
+  // Housekeeping nodes (ADR 0028) are left out of the counts; list_types still shows them.
+  const all = await store.stats(ctx.namespaces);
+  const housekeeping = all.nodeTypes.filter((t) => HOUSEKEEPING_TYPES.includes(t.name));
+  const stats = {
+    ...all,
+    nodes: all.nodes - housekeeping.reduce((sum, t) => sum + t.count, 0),
+    nodeTypes: all.nodeTypes.filter((t) => !housekeeping.includes(t)),
+  };
   const out: OrientOutput = {
     intro: settings.intro ?? DEFAULT_INTRO,
     houseRules: await getSetting(store, ctx, 'house_rules'),

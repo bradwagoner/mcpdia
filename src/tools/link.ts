@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { link, type LinkOutput } from '../core/link.js';
+import { link, unlink, type LinkOutput } from '../core/link.js';
 import type { Deps } from './deps.js';
 import { respond } from './respond.js';
 
@@ -8,16 +8,21 @@ export function registerLink({ server, store, ctx }: Deps): void {
     'link',
     {
       description:
-        'Link two nodes with a typed edge, e.g. depends_on, part_of, references, related_to. The target may not exist yet.',
+        'Link two nodes with a typed edge, e.g. depends_on, part_of, references, related_to. The target may not exist yet. remove: true removes it.',
       inputSchema: {
         from: z.string(),
         to: z.string(),
         type: z.string(),
         note: z.string().optional().describe('Short reason for the link.'),
+        remove: z.boolean().optional(),
       },
     },
-    (input) =>
+    ({ remove, ...input }) =>
       respond(async () => {
+        if (remove) {
+          const out = await unlink(ctx, store, input);
+          return `Unlinked: ${out.fromKey} → ${out.type} → ${out.toKey}.`;
+        }
         return linkLines(await link(ctx, store, input)).join('\n');
       }),
   );

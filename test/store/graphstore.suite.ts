@@ -103,6 +103,17 @@ export function graphStoreSuite(name: string, makeStore: () => Promise<GraphStor
         expect((await store.search({ ...q, terms: ['auth'] })).total).toBe(2);
       });
 
+      it('leaves out excluded types, and counts without them', async () => {
+        const result = await store.search({ ...q, terms: ['auth'], excludeTypes: ['how-to'] });
+        expect(result.nodes.map((n) => n.key)).toEqual(['concept/permissions']);
+        expect(result.total).toBe(1);
+      });
+
+      it('leaves excluded types out of recent', async () => {
+        const entries = await store.recent({ namespaces: ['default'], excludeTypes: ['how-to'], limit: 10 });
+        expect(entries.map((e) => e.node.key).sort()).toEqual(['concept/billing', 'concept/permissions']);
+      });
+
       it('ranks title matches above body matches', async () => {
         const { nodes } = await store.search({ ...q, terms: ['admin'] });
         expect(nodes[0]?.key).toBe('how-to/grant-admin');

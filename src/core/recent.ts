@@ -1,6 +1,7 @@
 import type { Context } from '../context.js';
 import type { GraphStore, RecentEntry } from '../store/GraphStore.js';
 import { UserError } from './errors.js';
+import { HOUSEKEEPING_TYPES } from './housekeeping.js';
 
 export interface RecentInput {
   /** Only nodes the caller wrote last. */
@@ -19,6 +20,7 @@ export async function recent(ctx: Context, store: GraphStore, input: RecentInput
     namespaces: ctx.namespaces,
     since: input.since ? parseSince(input.since) : undefined,
     updatedBy: input.mine ? ctx.caller : undefined,
+    excludeTypes: HOUSEKEEPING_TYPES,
     limit: input.limit,
   });
 }

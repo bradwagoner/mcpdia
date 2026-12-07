@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { soloContext } from '../../src/context.js';
 import { UserError } from '../../src/core/errors.js';
 import { get } from '../../src/core/get.js';
-import { link } from '../../src/core/link.js';
+import { link, unlink } from '../../src/core/link.js';
 import { orient } from '../../src/core/orient.js';
 import { search, searchTerms } from '../../src/core/search.js';
 import { upsert } from '../../src/core/upsert.js';
@@ -194,6 +194,51 @@ describe('search', () => {
 
   it('rejects a query with no words', async () => {
     await expect(search(ctx, store, { query: '?!', level: 'title', limit: 10 })).rejects.toBeInstanceOf(UserError);
+  });
+});
+
+describe('unlink', () => {
+  beforeEach(async () => {
+    await upsert(ctx, store, { key: 'concept/a', type: 'concept', title: 'A' });
+    await upsert(ctx, store, { key: 'concept/b', type: 'concept', title: 'B' });
+  });
+
+  const outLinks = async (key: string) =>
+    (await store.neighbors((await store.getNode('default', key))!.id))
+      .filter((n) => n.direction === 'out')
+      .map((n) => `${n.edge.type} ${n.otherKey}`);
+
+  it('removes one link and leaves the others', async () => {
+    await link(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'depends_on' });
+    await link(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'related_to' });
+    expect(await unlink(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'Depends On' })).toEqual({
+      fromKey: 'concept/a',
+      toKey: 'concept/b',
+      type: 'depends_on',
+    });
+    expect(await outLinks('concept/a')).toEqual(['related_to concept/b']);
+  });
+
+  it('removes a link to a key that does not exist', async () => {
+    await link(ctx, store, { from: 'concept/a', to: 'concept/never-written', type: 'references' });
+    await unlink(ctx, store, { from: 'concept/a', to: 'concept/never-written', type: 'references' });
+    expect(await outLinks('concept/a')).toEqual([]);
+  });
+
+  it('can link the same pair again afterwards', async () => {
+    await link(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'depends_on' });
+    await unlink(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'depends_on' });
+    const again = await link(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'depends_on' });
+    expect(again.created).toBe(true);
+    expect(await outLinks('concept/a')).toEqual(['depends_on concept/b']);
+  });
+
+  it('names the links that do exist when the type is wrong', async () => {
+    await link(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'related_to' });
+    const err = await unlink(ctx, store, { from: 'concept/a', to: 'concept/b', type: 'part_of' }).catch((e) => e);
+    expect(err).toBeInstanceOf(UserError);
+    expect(err.message).toBe('No part_of link from concept/a to concept/b.');
+    expect(err.hint).toBe('Links between them: related_to.');
   });
 });
 

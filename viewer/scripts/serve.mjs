@@ -22,6 +22,9 @@ const root = fileURLToPath(new URL('../www/', import.meta.url));
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
   '.json': 'application/json',
   '.map': 'application/json',
 };
@@ -44,7 +47,9 @@ const isLocalHost = (host = '') => LOCAL_HOSTS.has(host.replace(/:\d+$/, '').toL
 
 const server = createServer(async (req, res) => {
   if (!isLocalHost(req.headers.host)) return send(res, 403, 'text/plain', 'Forbidden: open the viewer at localhost');
-  const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+  // A path like `//` is not a valid URL; answer 400 instead of crashing the server.
+  const path = URL.parse(req.url ?? '/', 'http://localhost')?.pathname;
+  if (!path) return send(res, 400, 'text/plain', 'Bad request');
   try {
     if (path === '/api/reload') return listenForReload(res);
     if (path === '/api/version') return send(res, 200, 'text/plain', await db.version());
@@ -80,14 +85,20 @@ function reloadPages() {
 
 if (devMode) {
   const esbuild = await import('esbuild');
+  const { options } = await import('./build.mjs');
   const ctx = await esbuild.context({
-    entryPoints: { viewer: 'src/main.ts', cytoscape: 'src/cytoscape.ts' },
-    bundle: true,
-    format: 'esm',
-    target: 'es2022',
-    outdir: 'www',
-    logLevel: 'info',
-    plugins: [{ name: 'reload', setup: (build) => build.onEnd((r) => r.errors.length || reloadPages()) }],
+    ...options,
+    minify: false,
+    plugins: [
+      ...options.plugins,
+      {
+        name: 'reload',
+        setup: (build) =>
+          build.onEnd((r) => {
+            if (!r.errors.length) reloadPages();
+          }),
+      },
+    ],
   });
   await ctx.watch();
   let timer;

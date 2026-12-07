@@ -1,10 +1,11 @@
 import { createWriteStream, realpathSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { UserError } from './core/errors.js';
+import type { SettingView } from './core/settings.js';
 
 /** Command-line helpers for src/index.ts, kept apart so they can be tested without starting anything. */
 
-export const COMMANDS = ['export', 'seed'] as const;
+export const COMMANDS = ['export', 'seed', 'backup', 'settings'] as const;
 export type Command = (typeof COMMANDS)[number] | 'serve';
 
 /** No command (or only flags) starts the server. Anything else must be a known command. */
@@ -81,4 +82,11 @@ export function errorLine(err: unknown): string | null {
   const code = (err as { code?: unknown } | null)?.code;
   if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS_')) return (err as Error).message;
   return null;
+}
+
+/** `get.max_keys = 10`, then `(set in default:team)` when a layer changed it. */
+export function settingLines(views: SettingView[]): string[] {
+  return views.map(
+    (v) => `${v.key} = ${JSON.stringify(v.value)}${v.from.length ? `   (set in ${v.from.join(', ')})` : ''}`,
+  );
 }

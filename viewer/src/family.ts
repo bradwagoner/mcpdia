@@ -1,5 +1,8 @@
-// The family tree around a selected node, shared by both renderers.
-// Each layer is split into groups by how its nodes hang off the layer above (part_of, comments_on, ...).
+// The family tree around a selected node.
+// Each layer is split into groups by how its nodes hang off the layer above (part_of, comments_on, ...)
+// and by type. Grandchildren and below are grouped by the node they sit under instead.
+// Within a group the nodes with the most under them come first, unless the titles are numbered
+// ("ADR 0014: …"), which keep their numeric order.
 // Ancestors sit above it a generation per row (parents, then grandparents, up to the top),
 // siblings sit beside it (and each ancestor's siblings beside that ancestor), and descendants sit below it a generation per row. Every other
 // neighbor (references, related_to, ...) gets a group per type on the far left and right.
@@ -19,6 +22,8 @@ export interface FamilyGraph {
   visible(id: string): boolean;
   // The hierarchy edge from `child` up to `parent` (one of UNDER_EDGES), or '' when there is none.
   underKind(child: string, parent: string): string;
+  // How many nodes sit under it, at any depth.
+  weight(id: string): number;
 }
 
 export const SIZES = {
@@ -30,6 +35,8 @@ export const SIZES = {
   generationGap: 48, // between rows of the tree, leaving room for each row's header
   sideGap: 70, // between the tree and the groups on the sides
   groupGap: 34,
+  lineGap: 34, // between lines of groups when a generation wraps, leaving room for their headers
+  maxRowWidth: 2200, // a generation's groups wrap onto another line past this width
   rowColumns: 5, // a generation wraps into more rows past this many boxes
   siblingColumns: 2, // per side
   sideRows: 16, // side groups wrap into another column past this many rows
@@ -58,13 +65,22 @@ export type Family = {
 
 const UP = ['parents', 'grandparents', 'great-grandparents'];
 const DOWN = ['children', 'grandchildren', 'great-grandchildren'];
+// Titles that start with a number, possibly after one word: "ADR 0014: …", "2026-10-15: …", "Step 3".
+const NUMBERED = /^(\S+\s)?\d/;
+const clip = (text: string, max = 30) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const generationName = (names: string[], k: number, arrow: string) =>
   `${arrow} ${names[k] ?? `${k + 1} generations ${arrow === '↑' ? 'up' : 'down'}`}`;
 
 export function family(node: string, g: FamilyGraph, sizes: Partial<Sizes> = {}): Family {
   const s = { ...SIZES, ...sizes };
   const byTitle = (a: string, b: string) => g.title(a).localeCompare(g.title(b));
-  const byTypeThenTitle = (a: string, b: string) => g.type(a).localeCompare(g.type(b)) || byTitle(a, b);
+  const byNumber = (a: string, b: string) => g.title(a).localeCompare(g.title(b), undefined, { numeric: true });
+  // Hubs first, or numeric order when most titles are numbered. typesFirst keeps each type together.
+  const order = (ids: string[], typesFirst = false) => {
+    const numbered = ids.filter((id) => NUMBERED.test(g.title(id))).length * 2 >= ids.length;
+    const within = numbered ? byNumber : (a: string, b: string) => g.weight(b) - g.weight(a) || byTitle(a, b);
+    return ids.sort((a, b) => (typesFirst ? g.type(a).localeCompare(g.type(b)) : 0) || within(a, b));
+  };
   const kinds = [...UNDER_EDGES];
   const rank = (kind: string) => (kinds.includes(kind) ? kinds.indexOf(kind) : kinds.length);
   const seen = new Set([node]);
@@ -149,40 +165,83 @@ export function family(node: string, g: FamilyGraph, sizes: Partial<Sizes> = {})
   };
   const clusters: Cluster[] = [];
 
-  // A layer split by edge kind: `ids` hang off `parents` (up: `ids` are the parents of `lower` instead).
-  // Each group is sorted by type, so the colors sit together.
-  type Group = { label: string; ids: string[] };
+  // A layer split by edge kind and type: `ids` hang off `other` (up: `ids` are the parents of `other` instead).
+  // part_of is the usual kind, so only the others are named in the header.
+  type Group = { label: string; ids: string[]; type?: string };
   const byKind = (name: string, ids: string[], other: string[], up = false): Group[] => {
-    const groups = new Map<string, string[]>();
+    const groups = new Map<string, { kind: string; type: string; ids: string[] }>();
     for (const id of ids) {
       const kind =
         other
           .map((o) => (up ? g.underKind(o, id) : g.underKind(id, o)))
           .filter(Boolean)
           .sort((a, b) => rank(a) - rank(b))[0] ?? 'other';
-      groups.set(kind, [...(groups.get(kind) ?? []), id]);
+      const type = g.type(id);
+      const key = `${kind} ${type}`;
+      const group = groups.get(key) ?? { kind, type, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
     }
-    return [...groups]
-      .sort((a, b) => rank(a[0]) - rank(b[0]))
-      .map(([kind, list]) => ({
-        label: `${name} · ${kind}`,
-        ids: list.sort(byTypeThenTitle),
+    return [...groups.values()]
+      .sort((a, b) => rank(a.kind) - rank(b.kind) || b.ids.length - a.ids.length || a.type.localeCompare(b.type))
+      .map((gr) => ({
+        label: `${name} · ${gr.kind === 'part_of' ? '' : `${gr.kind} · `}${gr.type} (${gr.ids.length})`,
+        ids: order(gr.ids),
+        type: gr.type,
       }));
   };
+  // Grandchildren and below: one group per node they sit under, in the order those nodes are shown.
+  const byParent = (name: string, ids: string[], above: string[]): Group[] => {
+    const groups = new Map<string, string[]>();
+    for (const id of ids) {
+      const parent = above.find((p) => g.parents(id).includes(p)) ?? '';
+      groups.set(parent, [...(groups.get(parent) ?? []), id]);
+    }
+    return [...groups]
+      .sort((a, b) => above.indexOf(a[0]) - above.indexOf(b[0]))
+      .map(([parent, list]) => {
+        const types = new Set(list.map((id) => g.type(id)));
+        return {
+          label: `${name} · ${parent ? `under ${clip(g.title(parent))}` : 'other'} (${list.length})`,
+          ids: order(list, true),
+          type: types.size === 1 ? [...types][0] : undefined,
+        };
+      });
+  };
 
-  // Groups side by side, centered on the node.
+  // Groups side by side, centered on the node, wrapping onto more lines when they get too wide.
   const row = (groups: Group[]) => {
-    const cs = groups.map((gr) => grid(gr.label, gr.ids, s.rowColumns));
-    const width = cs.reduce((w, c) => w + c.width + s.groupGap, -s.groupGap);
+    const cs = groups.map((gr) => grid(gr.label, gr.ids, s.rowColumns, false, gr.type));
+    const lines: Cluster[][] = [];
+    let width = 0;
+    for (const c of cs) {
+      const line = lines[lines.length - 1];
+      if (line && width + s.groupGap + c.width <= s.maxRowWidth) {
+        line.push(c);
+        width += s.groupGap + c.width;
+      } else {
+        lines.push([c]);
+        width = c.width;
+      }
+    }
+    const lineWidth = (l: Cluster[]) => l.reduce((w, c) => w + c.width + s.groupGap, -s.groupGap);
+    const lineHeight = (l: Cluster[]) => Math.max(...l.map((c) => c.height));
     return {
-      height: Math.max(0, ...cs.map((c) => c.height)),
+      height: lines.reduce((h, l) => h + lineHeight(l) + s.lineGap, lines.length ? -s.lineGap : 0),
       place(top: number) {
-        let x = -width / 2;
-        for (const c of cs) {
-          clusters.push(place(c, x, top));
-          x += c.width + s.groupGap;
+        let y = top;
+        let widest = 0;
+        for (const l of lines) {
+          const w = lineWidth(l);
+          widest = Math.max(widest, w);
+          let x = -w / 2;
+          for (const c of l) {
+            clusters.push(place(c, x, y));
+            x += c.width + s.groupGap;
+          }
+          y += lineHeight(l) + s.lineGap;
         }
-        return width;
+        return widest;
       },
     };
   };
@@ -191,14 +250,14 @@ export function family(node: string, g: FamilyGraph, sizes: Partial<Sizes> = {})
   const besides = (groups: Group[]) => {
     let parts = groups;
     if (parts.length === 1) {
-      const { label, ids } = parts[0];
+      const { label, ids, type } = parts[0];
       const half = Math.ceil(ids.length / 2);
       parts = [
-        { label, ids: ids.slice(0, half) },
-        { label, ids: ids.slice(half) },
+        { label, ids: ids.slice(0, half), type },
+        { label, ids: ids.slice(half), type },
       ].filter((p) => p.ids.length);
     }
-    const cs = parts.map((p) => grid(p.label, p.ids, s.siblingColumns));
+    const cs = parts.map((p) => grid(p.label, p.ids, s.siblingColumns, false, p.type));
     return {
       height: Math.max(0, ...cs.map((c) => c.height)),
       place(innerHalfWidth: number, top: number) {
@@ -233,10 +292,14 @@ export function family(node: string, g: FamilyGraph, sizes: Partial<Sizes> = {})
   });
   // Generations below.
   let bottom = rowBottom;
+  let shown = [node]; // the generation above, in the order it is drawn
   descendants.forEach((ids, k) => {
-    const r = row(byKind(generationName(DOWN, k, '↓'), ids, k === 0 ? [node] : descendants[k - 1]));
+    const name = generationName(DOWN, k, '↓');
+    const groups = k === 0 ? byKind(name, ids, [node]) : byParent(name, ids, shown);
+    const r = row(groups);
     r.place(bottom + s.generationGap);
     bottom += s.generationGap + r.height;
+    shown = groups.flatMap((gr) => gr.ids);
   });
 
   // Everything else: one group per type and relationship, biggest first, alternating left and right
@@ -244,7 +307,7 @@ export function family(node: string, g: FamilyGraph, sizes: Partial<Sizes> = {})
   const treeHalfWidth = Math.max(s.selectedWidth / 2, ...clusters.map((c) => Math.max(-c.left, c.left + c.width)));
   const sides = [...byGroup]
     .sort((a, b) => b[1].length - a[1].length)
-    .map(([label, ids]) => grid(label, ids.sort(byTitle), s.sideRows, true, g.type(ids[0])));
+    .map(([label, ids]) => grid(label, order(ids), s.sideRows, true, g.type(ids[0])));
   for (const side of [-1, 1]) {
     const list = sides.filter((_c, i) => (i % 2 === 0) === side < 0);
     const total = list.reduce((sum, c) => sum + c.height + s.groupGap, -s.groupGap);

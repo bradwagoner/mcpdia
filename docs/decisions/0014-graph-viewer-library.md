@@ -1,6 +1,6 @@
 # 0014: Graph viewer library
 
-- Status: Accepted
+- Status: Accepted; the two-renderer part is superseded by 0029 (Sigma.js only)
 - Date: 2026-10-15
 
 ## Context

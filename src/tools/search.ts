@@ -45,6 +45,7 @@ export function registerSearch({ server, store, ctx }: Deps): void {
               matched: h.matched,
               supersededByKey: h.supersededByKey,
               conflictKey: h.conflictKey,
+              warnings: h.warnings,
               terms: out.terms,
             })}`,
         );

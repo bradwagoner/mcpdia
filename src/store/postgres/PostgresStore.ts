@@ -154,6 +154,7 @@ export class PostgresStore implements GraphStore {
     const where = [`status = 'active'`, `namespace = ANY(${p.add(q.namespaces)})`];
     if (q.since) where.push(`${at} >= ${p.add(q.since)}`);
     if (q.updatedBy) where.push(`updated_by = ${p.add(q.updatedBy)}`);
+    if (q.excludeTypes?.length) where.push(`NOT (type = ANY(${p.add(q.excludeTypes)}))`);
     const rows = await this.db.query<NodeRow>(
       `SELECT ${NODE_COLUMNS} FROM nodes WHERE ${where.join(' AND ')}
         ORDER BY ${at} DESC, id DESC LIMIT ${p.add(q.limit)}`,
@@ -225,6 +226,7 @@ export class PostgresStore implements GraphStore {
       `namespace = ANY(${p.add(q.namespaces)})`,
     ];
     if (q.type) where.push(`type = ${p.add(q.type)}`);
+    if (q.excludeTypes?.length) where.push(`NOT (type = ANY(${p.add(q.excludeTypes)}))`);
     if (q.ids) where.push(`id = ANY(${p.add(q.ids)})`);
     if (q.tag) where.push(`${p.add(q.tag)} = ANY(tags)`);
     const from = `FROM nodes, (SELECT ${query} AS query) q WHERE ${where.join(' AND ')}`;

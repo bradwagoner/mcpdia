@@ -56,23 +56,27 @@ async function clickNode(key) {
     const p = window.renderer.graphToViewport(window.graph.getNodeAttributes(node));
     // The open panel covers the right of the graph: a box whose middle is under it is clicked on the part still showing.
     const panel = document.getElementById('panel');
-    const edge = panel.hidden ? Infinity : panel.getBoundingClientRect().left - 14;
+    const edge = panel ? panel.getBoundingClientRect().left - 14 : Infinity;
     return { x: Math.min(p.x, edge - document.getElementById('graph').getBoundingClientRect().left), y: p.y };
   }, id(key));
   await page.locator('#graph').click({ position });
   // The panel opens on the node that was hit, so a click that landed elsewhere stops the recording.
   await wait(300);
   const title = await page.evaluate((node) => window.graph.getNodeAttribute(node, 'title'), id(key));
-  const panel = (await page.locator('#panel').textContent()) ?? '';
-  if (!panel.startsWith(title)) throw new Error(`Clicked for "${title}" but the panel shows "${panel.slice(0, 40)}"`);
+  const shown = (await page.locator('#panel .panel-title').textContent()) ?? '';
+  if (shown !== title) throw new Error(`Clicked for "${title}" but the panel shows "${shown.slice(0, 40)}"`);
 }
-const fullText = () => page.locator('#panel details > summary').click({ position: { x: 34, y: 10 } });
+// The panel shows the whole node; scroll down it to read the body.
+const fullText = () => page.locator('#panel').evaluate((el) => el.scrollBy({ top: 260, behavior: 'smooth' }));
 // Every scene starts from the same place: a fresh view, nothing selected.
 async function fresh() {
   await page.goto(`http://localhost:${PORT}/`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await wait(1500);
+  // The scenes are filmed on the graph canvas; the viewer opens on the Tree view.
+  await page.getByRole('tab', { name: 'Graph' }).click();
+  await wait(300);
 }
 
 // A scene that ends on a view worth keeping returns a file name, and that view is saved as a screenshot.
@@ -95,7 +99,7 @@ const scenes = {
     await fullText();
     await wait(3500);
     // At this frame size the search tool's box is under the open panel, so follow its link in the panel instead.
-    await page.locator('#panel a').getByText('search tool', { exact: true }).click();
+    await page.locator('#panel .node-link-title').getByText('search tool', { exact: true }).click();
     await wait(1500);
     await fullText();
     await wait(3500);

@@ -146,6 +146,8 @@ CREATE TABLE schema_migrations (
 );
 ```
 
+Settings in use, with their built-in values: `orient` (`{"preset":"standard"}`), `house_rules` (`[]`), `pinned` (`[]`), `get.max_keys` (`10`) and `check.sectioned-bodies` (`{"min_chars":1500,"min_sections":3,"min_items":10}`, ADR 0028). `mcpdia settings` lists them with the value in effect and the layer that set it; `mcpdia settings set <key> <json>` writes the `team` layer of the write namespace, refusing unknown keys and values of the wrong shape. Object values merge key by key over the built-in one, so a stored object can set just the keys it changes. A stored value stays until it is set again, even if the built-in value changes.
+
 ### Full-text search
 
 Search is a method on `GraphStore`, so its implementation is private to each adapter. In SQLite it is an FTS5 virtual table over title, summary, body, aliases, and tags, kept in sync by triggers. In Postgres it is a weighted `tsvector` column on `nodes`, kept by a trigger, with a GIN index and English stemming without stop words. Nothing above the store layer depends on either.
@@ -158,7 +160,7 @@ Search is a method on `GraphStore`, so its implementation is private to each ada
 2. One `node` line per node in the namespaces, oldest first. Active nodes only; with `--all-status`, superseded and deleted nodes too (the header's `statuses` says which). Fields are the node record in camelCase (`id`, `namespace`, `key`, `type`, `title`, `summary`, `body`, `properties`, `aliases`, `tags`, `status`, `supersededBy`, `version`, `source`, `author`, `updatedBy`, `createdAt`, `updatedAt`, `lastVerifiedAt`, feedback counters).
 3. One `edge` line per **active** edge whose source is in the namespaces (with `--tag`, only edges whose two ends were both exported): `fromNamespace`, `fromKey`, `toNamespace`, `toKey`, the nullable resolved ids, `type`, `note`, `version`, `author`, timestamps.
 
-Nodes come before edges so an importer can create them first. Importers should match on `(namespace, key)`, not on `id` (ADR 0003). An edge may point at a node that is not in the file; on import it becomes a ghost reference (ADR 0007). Version history is not exported; for a full backup, copy the database file.
+Nodes come before edges so an importer can create them first. Importers should match on `(namespace, key)`, not on `id` (ADR 0003). An edge may point at a node that is not in the file; on import it becomes a ghost reference (ADR 0007). Version history is not exported; for a full backup, use `mcpdia backup` (ADR 0028).
 
 ### Starter sets
 
@@ -169,6 +171,12 @@ Each reload is a three-way check per key: base (the version last applied or ackn
 A conflict is one node per key: type `conflict`, key `conflict/<node key>` (e.g. `conflict/concept/stubs-first`), in the starter namespace, with properties `starter`, `node_key` and `incoming_hash`, the incoming version in its body (`Removed upstream.` when the export dropped it), and a `conflicts_with` edge to your node. A newer incoming version updates it in place; deleting it marks that version handled, and a later one restores it.
 
 The last load is kept in `settings` under scope `starter`, key `starter.loaded`: `hash` (the export without its `exportedAt`, so an unchanged source is skipped), `source`, `loadedAt`, `nodes` (base hash per key) and `edges` (the edges the set wrote).
+
+### Graph warnings
+
+A graph warning is one node per problem (ADR 0028): type `graph-warning`, key `graph-warning/<check>/<node key>` (with the node's namespace before its key when it isn't the write namespace, e.g. `graph-warning/orphans/mcpdia/concept/stubs-first`), always in the write namespace. Its summary states the fact and its body the proposed fix. Properties: `check`, `node_namespace`, `node_key`, `evidence_hash` (what the check found, hashed) and `safe` (whether the fix can be applied without asking). A `warns_about` edge points at the node, which is never edited, and a `part_of` edge files it under `graph-warning/<check>`, itself `part_of` the top-level `graph-warnings` (both type `graph-warning`, property `group: true`, written once and never updated). Status is the warning's state: active is open, deleted is closed. A warning closed because its problem went away also has `resolution: fixed` and reopens if the problem returns; one the user deleted is a dismissal and stays closed until `evidence_hash` changes. The default export leaves warnings out; an export with every status keeps them.
+
+Conflicts and warnings share these rules (fixed key, evidence hash, delete to resolve) through one helper, `src/core/housekeeping.ts`.
 
 ### Reserved for later (not in `001_init`)
 

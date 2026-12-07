@@ -1,6 +1,8 @@
 node_modules
 www/data
 www/viewer.js
-www/cytoscape.js
+www/viewer.css
+www/assets
+www/*.map
 *.db
 *.db-*

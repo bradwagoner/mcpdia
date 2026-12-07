@@ -24,6 +24,40 @@ export interface LinkOutput {
   targetHint?: string;
 }
 
+export interface UnlinkOutput {
+  fromKey: string;
+  toKey: string;
+  type: string;
+}
+
+/**
+ * Removes a link (ADR 0031). The edge is soft-deleted, like everything else, so it
+ * stays in history. The target may be missing or deleted: that is often why a link goes.
+ */
+export async function unlink(ctx: Context, store: GraphStore, input: Omit<LinkInput, 'note'>): Promise<UnlinkOutput> {
+  const type = normalizeEdgeType(input.type);
+  if (!type) throw new UserError('type is empty.');
+  const from = await findNode(ctx, store, parseRef(ctx, input.from));
+  if (!from) throw new UserError(`Not found: ${input.from}.`, 'search for its key.');
+  const { to } = await linkTarget(ctx, store, input.to);
+  const fromKey = displayKey(ctx, from.namespace, from.key);
+  const toKey = displayKey(ctx, to.namespace, to.key);
+
+  const between = (await store.neighbors(from.id)).filter(
+    (n) => n.direction === 'out' && n.otherNamespace === to.namespace && n.otherKey === to.key,
+  );
+  const match = between.find((n) => n.edge.type === type);
+  if (!match) {
+    const others = between.map((n) => n.edge.type);
+    throw new UserError(
+      `No ${type} link from ${fromKey} to ${toKey}.`,
+      others.length ? `Links between them: ${others.join(', ')}.` : 'get the node with neighbors to see its links.',
+    );
+  }
+  await store.deleteEdge(match.edge.id);
+  return { fromKey, toKey, type };
+}
+
 /** How far up the parents a loop check walks. */
 const LOOP_SCAN = 100;
 
