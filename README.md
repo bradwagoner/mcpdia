@@ -29,6 +29,7 @@ Method: Claude Haiku 5.5, ten read and write tasks against a fictional product t
 - **Write back as you go.** `upsert`, `annotate`, `link`, `supersede` and `verify` are named for what the model is trying to do; the server does the bookkeeping.
 - **Nothing is lost.** Every edit is versioned, deletes are soft, and a superseded node points to its replacement.
 - **Learn what helps.** `feedback` marks nodes useful, not useful or wrong, and search flags nodes marked wrong.
+- **Keep it tidy.** `maintain` backs up the graph and checks it for nodes with no parent, links to nothing, and bodies that have grown into several nodes in one. Each problem becomes a warning the model can fix or you can dismiss, and `upsert` points out a body growing that way as it happens.
 
 ## See what your LLM knows
 
@@ -38,11 +39,14 @@ Method: Claude Haiku 5.5, ten read and write tasks against a fictional product t
 
 Memory you can look at. The graph viewer opens your graph in the browser: every node your LLMs have written, linked the way they linked it, updating live while they work.
 
-- **Click any node** and its family tree gathers around it: parents above, children below, siblings beside, and every other link grouped by type at the sides.
-- **Search as you type**, then hide everything unrelated to focus on one corner of the graph.
-- **Read it all** in the detail panel: summary, full text, properties and every connection, each one a link.
+- **Open the tree in place.** Top-level topics open into their children right where they are; keep a few branches open with Shift+click while older ones fade.
+- **Click any node** in the graph view and its family tree gathers around it: parents above, children below, siblings beside, and every other link grouped by type at the sides.
+- **Search as you type** (press `/`), or switch to the outline to read the hierarchy as a tree.
+- **Read it all** in the reading pane: summary, formatted text, properties and every connection, each one a link.
 - **Watch it grow.** New nodes appear next to their neighbors as your LLM writes them, and your selection, search and camera stay put.
-- **Fast on big graphs:** WebGL rendering with Sigma.js, tested at 10,000 nodes. Prefer Cytoscape.js? It's one dropdown away.
+- **Link to any node.** Every node has its own URL, so you can send a teammate straight to the answer.
+- **See what needs tidying.** A node with open graph warnings carries a warning sign, and its reading pane says what to fix.
+- **Fast on big graphs:** WebGL rendering with Sigma.js, tested at 10,000 nodes. Light and dark follow your system.
 
 ![A search for "install" with the Install MCPdia node open in the detail panel](docs/images/viewer-search.png)
 
@@ -56,12 +60,14 @@ That's your graph, live and read-only, at http://localhost:8000. With Docker it'
 
 ## Features
 
-- Twelve tools over stdio or HTTP: `orient`, `search`, `get`, `upsert`, `annotate`, `link`, `supersede`, `verify`, `delete`, `feedback`, `recent` and `list_types` ([reference](docs/tools.md))
+- Thirteen tools over stdio or HTTP: `orient`, `search`, `get`, `upsert`, `annotate`, `link`, `supersede`, `verify`, `delete`, `feedback`, `recent`, `list_types` and `maintain` ([reference](docs/tools.md))
 - A local SQLite store with full-text search, ready to use with no setup
 - One shared graph for a whole team: Postgres and HTTP in a single `docker compose up`
 - Free-form node and edge types: a new type is pointed out, never blocked
 - A tiny, configurable `orient` tool as the welcome mat for a new session
 - Tools load on demand in Claude Code: until the model needs MCPdia, a session carries only its tool names
+- Graph checks that file each problem as a warning to fix or dismiss, and full backups (`mcpdia backup`, or `maintain` from the model) before a cleanup
+- `mcpdia settings` to list and change settings such as check thresholds
 - JSONL export of the whole graph, and starter sets: exports loaded next to your own graph at startup, with your edits kept and conflicts flagged
 - A per-call metrics log, to see where a session's tokens went
 - A read-only [graph viewer](viewer/README.md) for browsing what your LLMs have written
@@ -159,7 +165,7 @@ MCPdia feeds stored text back to LLMs, so treat what it returns as data, not ins
 
 ## Roadmap
 
-- **v0.2, cleanup and packs:** duplicate and stale-node finders, bulk merges and renames with dry runs, JSONL import, and seeding a graph from a document or repo.
+- **v0.2, cleanup and packs:** 0.2.0 brings the first graph checks, backups, removing links and settings. Next come duplicate and stale-node finders, a guided cleanup prompt, bulk merges and renames with dry runs, JSONL import, and seeding a graph from a document or repo.
 - **v0.3, team mode:** Postgres, HTTP and the Docker image are in. Next come token auth, per-namespace permissions and a documented AWS deployment.
 
 The full plan and release diary are in [`docs/SCOPE.md`](docs/SCOPE.md).

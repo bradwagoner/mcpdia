@@ -180,6 +180,10 @@ export class SqliteStore implements GraphStore {
       where.push('updated_by = ?');
       params.push(q.updatedBy);
     }
+    if (q.excludeTypes?.length) {
+      where.push(`type NOT IN (${marks(q.excludeTypes)})`);
+      params.push(...q.excludeTypes);
+    }
     const rows = this.prepare(
       `SELECT * FROM nodes WHERE ${where.join(' AND ')} ORDER BY ${at} DESC, id DESC LIMIT ?`,
     ).all(...params, q.limit) as NodeRow[];
@@ -238,6 +242,10 @@ export class SqliteStore implements GraphStore {
     if (q.type) {
       where.push('n.type = ?');
       params.push(q.type);
+    }
+    if (q.excludeTypes?.length) {
+      where.push(`n.type NOT IN (${marks(q.excludeTypes)})`);
+      params.push(...q.excludeTypes);
     }
     if (q.ids) {
       where.push(`n.id IN (${marks(q.ids)})`);
@@ -402,6 +410,11 @@ export class SqliteStore implements GraphStore {
       `INSERT INTO settings (namespace, scope, key, value, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (namespace, scope, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     ).run(namespace, scope, key, JSON.stringify(value), new Date().toISOString());
+  }
+
+  /** Copies the database to `file` with SQLite's online backup, which is safe while the server runs. */
+  async backup(file: string): Promise<void> {
+    await this.db.backup(file);
   }
 
   async close(): Promise<void> {

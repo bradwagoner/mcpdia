@@ -4,10 +4,12 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { assertNotDatabase, errorLine, pickCommand, writeLinesAtomically } from './cli.js';
+import { backupNow, formatBytes, pgDumpBackup, sqliteBackup, type Backup } from './backup.js';
+import { assertNotDatabase, errorLine, pickCommand, settingLines, writeLinesAtomically } from './cli.js';
 import { checkNamespace, configFromEnv, type Config } from './context.js';
 import { UserError } from './core/errors.js';
 import { exportJsonl, type ExportInput } from './core/export.js';
+import { listSettings, SET_SCOPE, setSetting } from './core/settings.js';
 import { loadStarter } from './core/starters.js';
 import { openMetricsLog } from './metrics.js';
 import { serveHttp } from './http.js';
@@ -28,6 +30,13 @@ const startersDir = databaseUrl ? process.cwd() : dirname(dbPath);
 
 async function openStore(): Promise<GraphStore> {
   return databaseUrl ? PostgresStore.open(connectPool(databaseUrl)) : new SqliteStore(dbPath);
+}
+
+/** Backups go in a `backups` folder next to the database (or next to MCPDIA_DB's default on Postgres) (ADR 0028). */
+const backupsDir = join(dirname(dbPath), 'backups');
+
+function backupFor(store: GraphStore): Backup {
+  return databaseUrl ? pgDumpBackup(databaseUrl, backupsDir) : sqliteBackup(store as SqliteStore, backupsDir);
 }
 
 function withoutPassword(url: string): string {
@@ -126,6 +135,66 @@ async function runSeed(config: Config, args: string[]): Promise<void> {
   }
 }
 
+const BACKUP_USAGE = `Usage: mcpdia backup
+
+Copies the whole graph, version history included, into ${backupsDir} and prints the path.
+SQLite uses its online backup, so the server can keep running. Postgres runs pg_dump,
+which must be installed and at least as new as the server.`;
+
+/** `mcpdia backup`: the same copy as `maintain` with operation backup (ADR 0028). */
+async function runBackup(args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { help: { type: 'boolean', short: 'h' } } });
+  if (values.help) {
+    console.log(BACKUP_USAGE);
+    return;
+  }
+  const store = await openStore();
+  try {
+    const { path, bytes } = await backupNow(backupFor(store));
+    console.error(`backed up ${where} to ${path} (${formatBytes(bytes)})`);
+  } finally {
+    await store.close();
+  }
+}
+
+const SETTINGS_USAGE = `Usage: mcpdia settings
+       mcpdia settings set <key> <json value>
+
+Lists every setting with the value in effect, or sets one. Values are JSON:
+  mcpdia settings set get.max_keys 20
+  mcpdia settings set check.sectioned-bodies '{"min_items": 15}'
+Objects merge key by key over the default, so you can set just the keys you change.
+Values go in the ${SET_SCOPE} layer of the write namespace, in ${where}.
+To change a value, set it again; it stays until you do, even if the default changes.`;
+
+/** `mcpdia settings [set <key> <json>]`: read and change the settings table (ADR 0028). */
+async function runSettings(config: Config, args: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { help: { type: 'boolean', short: 'h' } },
+  });
+  const [action, key, value] = positionals;
+  const listing = action === undefined;
+  const setting = action === 'set' && key !== undefined && value !== undefined && positionals.length === 3;
+  if (values.help || (!listing && !setting)) {
+    console.log(SETTINGS_USAGE);
+    if (!values.help) process.exitCode = 1;
+    return;
+  }
+  const store = await openStore();
+  try {
+    if (setting) {
+      const now = await setSetting(store, config.ctx, key, value);
+      console.log(`${key} = ${JSON.stringify(now)}`);
+    } else {
+      for (const line of settingLines(await listSettings(store, config.ctx))) console.log(line);
+    }
+  } finally {
+    await store.close();
+  }
+}
+
 /**
  * Serves over stdio by default (ADR 0006). `--http` serves over HTTP instead, at
  * MCPDIA_HTTP_HOST:MCPDIA_HTTP_PORT (default 127.0.0.1:7411) (ADR 0025).
@@ -136,7 +205,8 @@ async function main(config: Config, args: string[]): Promise<void> {
   await loadStarters(store, config.starters, startersDir, (line) => console.error(line));
   const metricsFile = process.env.MCPDIA_METRICS_FILE ?? join(dirname(dbPath), 'mcpdia-metrics.jsonl');
   const metrics = process.env.MCPDIA_METRICS === '1' ? openMetricsLog(metricsFile) : undefined;
-  const makeServer = () => createServer(store, config.ctx, { metrics });
+  const backup = backupFor(store);
+  const makeServer = () => createServer(store, config.ctx, { metrics, backup });
 
   let stop: () => Promise<void>;
   if (values.http) {
@@ -172,6 +242,8 @@ async function run(argv: string[]): Promise<void> {
   const config = configFromEnv(process.env);
   if (command === 'export') return runExport(config, args);
   if (command === 'seed') return runSeed(config, args);
+  if (command === 'backup') return runBackup(args);
+  if (command === 'settings') return runSettings(config, args);
   return main(config, args);
 }
 

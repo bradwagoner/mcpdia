@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import type { EdgeRecord, GraphStore, NewEdge, NodeFields, NodeRecord, NodeStatus } from '../store/GraphStore.js';
 import { UserError } from './errors.js';
 import { EXPORT_FORMAT_VERSION, type ExportHeader } from './export.js';
+import { CONFLICT_TYPE, CONFLICTS_WITH, raiseFlag, stable } from './housekeeping.js';
+
+export { CONFLICT_TYPE, CONFLICTS_WITH };
 
 /**
  * Starter sets (ADR 0026): an export loaded into a namespace of its own. Each
@@ -15,9 +18,6 @@ import { EXPORT_FORMAT_VERSION, type ExportHeader } from './export.js';
 /** Where the last load is remembered, per starter namespace. Not a layered setting. */
 const LOADED_SCOPE = 'starter';
 const LOADED_KEY = 'starter.loaded';
-
-export const CONFLICT_TYPE = 'conflict';
-export const CONFLICTS_WITH = 'conflicts_with';
 
 export interface StarterLoaded {
   hash: string;
@@ -290,30 +290,16 @@ async function writeConflict(
     aliases: [],
     tags: [CONFLICT_TYPE],
   };
-  const current = await store.getNode(namespace, key);
-  let state: ConflictEntry['state'];
-  if (!current) {
-    await store.createNode({ ...fields, namespace, key, source: by, author: by });
-    state = 'new';
-  } else if (current.properties.incoming_hash === incomingHash) {
-    if (current.status === 'deleted') return undefined;
-    state = 'open';
-  } else {
-    await store.updateNode(current.id, fields, by);
-    if (current.status === 'deleted') await store.setStatus(current.id, 'active', by);
-    state = current.status === 'deleted' ? 'reopened' : 'updated';
-  }
-  await store.upsertEdge({
-    fromNamespace: namespace,
-    fromKey: key,
-    toNamespace: node.namespace,
-    toKey: node.key,
-    type: CONFLICTS_WITH,
-    note: null,
-    source: by,
-    author: by,
+  const state = await raiseFlag(store, {
+    namespace,
+    key,
+    fields,
+    hashProperty: 'incoming_hash',
+    about: { namespace: node.namespace, key: node.key },
+    linkType: CONFLICTS_WITH,
+    by,
   });
-  return { key, nodeKey: node.key, state };
+  return state && { key, nodeKey: node.key, state };
 }
 
 /** The incoming version, laid out so a model can compare it with yours. */
@@ -368,13 +354,4 @@ function nodeFields(n: NodeRecord): NodeFields {
     aliases: [...(n.aliases ?? [])].sort(),
     tags: [...(n.tags ?? [])].sort(),
   };
-}
-
-/** JSON with object keys sorted, so key order doesn't count as a change. */
-function stable(value: unknown): string {
-  return JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
 }

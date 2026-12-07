@@ -103,6 +103,8 @@ export interface SearchQuery {
   /** Treat each term as a word prefix. */
   prefix?: boolean;
   type?: string;
+  /** Leave out nodes of these types, e.g. housekeeping nodes (ADR 0028). */
+  excludeTypes?: string[];
   tag?: string;
   /** Statuses to include; active only when omitted. */
   statuses?: readonly NodeStatus[];
@@ -141,6 +143,8 @@ export interface RecentQuery {
   since?: string;
   /** Only nodes last written by this caller. */
   updatedBy?: string;
+  /** Leave out nodes of these types. */
+  excludeTypes?: string[];
   limit: number;
 }
 

@@ -21,7 +21,7 @@ Every core call receives a `context` object (caller, namespaces). `context.names
 - **Identity:** ULID ids for internal references; `(namespace, key)` is the stable cross-graph identity. Edges are late-bound: they store namespace + key for both ends, with nullable resolved ids (ADR 0003, 0007).
 - **Nothing is hard-deleted.** Use `status` (active/superseded/deleted), `version`, and `node_versions` snapshots.
 - **Tools are named for intent** and the core does the bookkeeping, e.g. `annotate` creates a linked note node (ADR 0008). Notes and observations are separate nodes; edit a node's body only to correct shared facts.
-- **Guidance lives in tool descriptions and `orient` text.** No write-time size limits or growth warnings.
+- **Guidance lives in tool descriptions and `orient` text.** No write-time size limits.
 - **Keep tool descriptions short.** They are loaded every session. Avoid near-duplicate tools.
 - `orient` stays tiny (a few hundred tokens at most), is configurable via settings, and accepts optional `focus` keywords returning title-level results.
 - `feedback` is its own tool (`useful`, `not_useful`, `outdated_or_wrong`). `recent` tracks writes and useful-marked nodes, not reads (ADR 0005).

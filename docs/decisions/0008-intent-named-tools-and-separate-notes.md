@@ -1,6 +1,6 @@
 # 0008: Intent-named tools and separate note nodes
 
-- Status: Accepted
+- Status: Accepted; the "no growth warnings" part is superseded by ADR 0028
 - Date: 2026-10-06
 
 ## Context

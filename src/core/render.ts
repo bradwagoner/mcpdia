@@ -24,6 +24,8 @@ export interface RenderExtras {
   matched?: string[];
   /** Display key of an open starter-set conflict on the node (ADR 0026). */
   conflictKey?: string;
+  /** Open graph warnings on the node (ADR 0028). */
+  warnings?: { checks: string[]; keys: string[] };
   /** Search words. A snippet shows the text around the first one that would otherwise be cut off. */
   terms?: string[];
 }
@@ -52,6 +54,7 @@ export function renderStub(ctx: Context, node: NodeRecord, level: RenderLevel, e
   if (extras.supersededByKey) markers.push(`superseded by ${extras.supersededByKey}`);
   if (flaggedWrong(node)) markers.push('flagged outdated or wrong');
   if (extras.conflictKey) markers.push(`newer version in ${extras.conflictKey}`);
+  if (extras.warnings) markers.push(`warnings: ${extras.warnings.checks.join(', ')}`);
   if (extras.matched?.length) markers.push(`matched: ${extras.matched.join(', ')}`);
   const lines = [titleLine(ctx, node) + (markers.length ? ` (${markers.join('; ')})` : '')];
   if (level === 'summary' || level === 'snippet') lines.push(`  ${summaryLine(node, extras)}`);
@@ -79,6 +82,11 @@ export function renderFull(ctx: Context, node: NodeRecord, extras: RenderExtras 
   if (extras.conflictKey) {
     lines.push(
       `The starter set changed this node after it was edited here; its version is in ${extras.conflictKey}. Compare, keep what's right, then delete ${extras.conflictKey} (or run the resolve-conflicts prompt).`,
+    );
+  }
+  if (extras.warnings) {
+    lines.push(
+      `Open graph warnings: ${extras.warnings.keys.join(', ')}. Their bodies say what to fix; delete one to dismiss it.`,
     );
   }
   if (flaggedWrong(node)) {

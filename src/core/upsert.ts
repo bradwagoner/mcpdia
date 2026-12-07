@@ -1,9 +1,12 @@
 import type { Context } from '../context.js';
 import { VersionConflictError, type GraphStore, type NodePatch, type NodeRecord } from '../store/GraphStore.js';
+import { warningKey } from './checks.js';
 import { UserError } from './errors.js';
 import { cleanKey, displayKey, parseRef, suggestKey, uniqueKey } from './keys.js';
 import { link, linkTarget, type LinkOutput } from './link.js';
 import { findNode, supersededByKey, writableNamespace } from './nodes.js';
+import { bodyShape, describeShape, isSectioned } from './sections.js';
+import { getSetting } from './settings.js';
 import {
   normalizeAlias,
   normalizeEdgeType,
@@ -43,6 +46,10 @@ export interface UpsertOutput {
   restored?: boolean;
   /** Property names an update dropped, since passing properties replaces them all. */
   removedProperties?: string[];
+  /** Set when the body grew into many sections or list items (ADR 0028). */
+  growthHint?: string;
+  /** The body before an update, to tell whether it grew. Absent on create. */
+  previousBody?: string | null;
 }
 
 /** Writes the node, then its links, the same as calling upsert and then link for each. */
@@ -65,7 +72,27 @@ export async function upsert(ctx: Context, store: GraphStore, input: UpsertInput
     out.created && !out.node.summary
       ? 'No summary: search shows only the title, so add a one-line summary if you can.'
       : undefined;
-  return { ...out, links: written, parentHint, summaryHint };
+  const growthHint = input.body !== undefined ? await growthHintFor(ctx, store, out) : undefined;
+  return { ...out, links: written, parentHint, summaryHint, growthHint };
+}
+
+/**
+ * Points out a body that grew into many sections or list items (ADR 0028), at the moment
+ * it happens, so the next part goes in a child node instead. Only growth counts: a write
+ * that adds no section or item stays quiet, and so does a node whose sectioned-bodies
+ * warning was dismissed, since that means it is meant to stay whole.
+ */
+async function growthHintFor(ctx: Context, store: GraphStore, out: NodeWrite): Promise<string | undefined> {
+  const shape = bodyShape(out.node.body);
+  if (!isSectioned(shape, await getSetting(store, ctx, 'check.sectioned-bodies'))) return undefined;
+  if (!out.created) {
+    const before = bodyShape(out.previousBody ?? null);
+    if (shape.sections <= before.sections && shape.items <= before.items) return undefined;
+  }
+  const warning = await store.getNode(ctx.writeNamespace, warningKey(ctx, 'sectioned-bodies', out.node));
+  if (warning?.status === 'deleted' && warning.properties.resolution !== 'fixed') return undefined;
+  const shown = displayKey(ctx, out.node.namespace, out.node.key);
+  return `${shown} now has ${describeShape(shape)}. If a part stands on its own, make it a child node (upsert with links part_of) rather than growing this one.`;
 }
 
 /**
@@ -77,7 +104,7 @@ function parentHintFor(ctx: Context, node: NodeRecord): string {
   return `${shown} has no parent. Most nodes sit under something, so this is probably not right; link it with part_of unless it starts something new.`;
 }
 
-export type NodeWrite = Omit<UpsertOutput, 'links' | 'parentHint' | 'summaryHint'>;
+export type NodeWrite = Omit<UpsertOutput, 'links' | 'parentHint' | 'summaryHint' | 'growthHint'>;
 
 /** The node part of upsert, without links or hints. Also used by supersede. */
 export async function writeNode(ctx: Context, store: GraphStore, input: UpsertInput): Promise<NodeWrite> {
@@ -112,6 +139,7 @@ export async function writeNode(ctx: Context, store: GraphStore, input: UpsertIn
         typeHint: existing.type === type ? undefined : typeHint,
         restored: existing.status === 'deleted' || undefined,
         removedProperties: removed.length ? removed : undefined,
+        previousBody: existing.body,
       };
     }
     if (ref.kind === 'id') throw new UserError(`Not found: ${ref.id}.`, 'Pass a key to create a node.');

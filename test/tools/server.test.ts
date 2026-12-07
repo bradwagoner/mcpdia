@@ -9,7 +9,7 @@ import { SqliteStore } from '../../src/store/sqlite/SqliteStore.js';
  * What every session pays before it asks anything, in characters. A change to a tool
  * description, the server instructions or a prompt (or an SDK upgrade) moves these.
  */
-const PINNED_TOOLS_CHARS = 6791;
+const PINNED_TOOLS_CHARS = 7418;
 const PINNED_INSTRUCTIONS_CHARS = 201;
 const PINNED_PROMPTS_CHARS = 103;
 
@@ -47,6 +47,7 @@ describe('MCP server', () => {
       'get',
       'link',
       'list_types',
+      'maintain',
       'orient',
       'recent',
       'search',
@@ -54,6 +55,33 @@ describe('MCP server', () => {
       'upsert',
       'verify',
     ]);
+  });
+
+  it('says backups are not set up when the server has none', async () => {
+    expect(await call('maintain', { operation: 'backup' })).toEqual({
+      text: "Backups aren't set up for this server.",
+      isError: true,
+    });
+  });
+
+  it('removes a link with link remove', async () => {
+    await call('upsert', { key: 'concept/a', type: 'concept', title: 'A' });
+    await call('link', { from: 'concept/a', to: 'concept/b', type: 'references' });
+    expect((await call('link', { from: 'concept/a', to: 'concept/b', type: 'references', remove: true })).text).toBe(
+      'Unlinked: concept/a → references → concept/b.',
+    );
+  });
+
+  it('runs the graph checks and reports counts', async () => {
+    await call('upsert', { type: 'plan', title: 'Root' });
+    expect((await call('maintain', { operation: 'check' })).text).toBe(
+      'Checked default.\norphans: 1 open (1 new)\ndangling-links: 0 open\nsectioned-bodies: 0 open\n' +
+        'List them: search "graph warning" with type graph-warning. Fix the node, or delete a warning to dismiss it.',
+    );
+    expect(await call('maintain', { operation: 'check', checks: ['nope'] })).toEqual({
+      text: 'Unknown check: nope. Checks: orphans, dangling-links, sectioned-bodies.',
+      isError: true,
+    });
   });
 
   it('offers the resolve-conflicts prompt', async () => {

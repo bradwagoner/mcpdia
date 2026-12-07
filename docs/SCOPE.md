@@ -32,10 +32,11 @@ This file does two jobs: it states what each release will and will not include, 
 
 ## v0.2: Cleanup and packs
 
+- Graph checks and backups: the `maintain` tool, warnings as nodes (ADR 0028). Done in 0.2.0: `orphans`, `dangling-links`, `sectioned-bodies`, backups
 - Candidate finders (duplicate nodes, near-duplicate types), health reports
 - Bulk operations with dry-run: `merge_nodes`, `rename_type`, `merge_types`
 - Packaged MCP prompts: dedupe, audit stale nodes, standardize types, seed from a document or repo
-- Pruner prompts start from recently edited nodes; a node whose body grew sharply (for example +50% vs. its previous version) weighs higher as a candidate to flag or split. Growth is measured from `node_versions.body_len` (ADR 0008)
+- Pruner prompts start from recently edited nodes. Bodies to split are found by their structure, not their growth history (ADR 0028)
 - JSONL import with conflict policies (skip / overwrite / keep both)
 - Seed from file or remote URL at setup; load by namespace
 
@@ -58,6 +59,13 @@ This file does two jobs: it states what each release will and will not include, 
 ## Release diary
 
 Newest first. Each entry: what shipped, what changed from the plan, what we learned.
+
+### v0.2.0 (not yet published)
+- Settings from the command line (2026-12-04): `mcpdia settings` lists every setting with the value in effect and where it was set, and `mcpdia settings set <key> <json>` changes one, refusing unknown keys and wrong shapes. Until now only the built-in values applied, since nothing could write the settings table. First new setting: `check.sectioned-bodies` (ADR 0028).
+- Removing links (2026-12-03): `link` with `remove: true` removes a link; the edge is soft-deleted and stays in history. Found missing during cleanup, where a dangling link that was simply wrong had no fix (ADR 0031).
+- Graph warnings and backups (2026-12-03): a `maintain` tool. `check` runs the `orphans`, `dangling-links` and `sectioned-bodies` checks and writes one `graph-warning` node per problem, linked to the node it's about and filed under one top-level `graph-warnings` node; reruns close fixed ones and remember dismissals. `search` and `get` mark a node that has open warnings, and `upsert` adds a one-line hint when a write grows a body into many sections or list items. Warnings and starter-set conflicts are now housekeeping nodes, left out of `search`, `recent` and `orient` unless a type filter names them, and out of the default export; the viewer hides them behind a **Show warnings** switch and marks nodes that have warnings with a sign. `backup`, also `mcpdia backup`, copies the whole graph, history included, into a `backups` folder next to the database: SQLite's online backup, or `pg_dump` on Postgres, now in the Docker image (ADR 0028).
+- Viewer Tree view (2026-12-02): the hierarchy as a family tree you open in place, from the top left, and now the view the viewer opens on. Shift+click keeps branches open, older branches fade and close as the screen fills, and the path to the selection stays (ADR 0030). A viewer served live (local or Docker) shows its build commit and age in the top bar, so a stale one is easy to spot.
+- Viewer redesign (2026-11-30): one renderer, Sigma.js; Cytoscape.js is gone (ADR 0029). The page around the canvas is Preact, with design tokens in light and dark, a reading pane that renders node bodies as sanitized markdown, deep links (`#node=namespace:key`) with Back support, an Outline view of the hierarchy in place of Lists, a search combobox on `/` and Ctrl/Cmd+K, and arrow keys that walk the tree.
 
 ### v0.1.0 (2026-11-16)
 - Published (2026-11-16): `@bradwagoner/mcpdia` 0.1.0 on npm, so `npx -y @bradwagoner/mcpdia` is the whole install. The package builds itself before packing, and a test keeps the version the server reports equal to `package.json`.

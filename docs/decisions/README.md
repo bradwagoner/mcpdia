@@ -17,7 +17,7 @@ Short records of the significant design decisions in this project: what we chose
 | 0011 | Compact text responses                                | Accepted |
 | 0012 | Readable keys and normalization rules                 | Accepted |
 | 0013 | Benchmark method                                      | Superseded by 0023 |
-| 0014 | Graph viewer library: Sigma.js or Cytoscape.js | Accepted |
+| 0014 | Graph viewer library: Sigma.js or Cytoscape.js | Partly superseded by 0029 |
 | 0015 | Links on create, and a hint for nodes with no parent | Accepted |
 | 0016 | Tools say what happened                               | Accepted |
 | 0017 | Read and restore deleted nodes                        | Accepted |
@@ -31,6 +31,10 @@ Short records of the significant design decisions in this project: what we chose
 | 0025 | Postgres store, HTTP transport and a Docker image     | Accepted |
 | 0026 | Starter sets loaded on startup                        | Accepted |
 | 0027 | Live demo on GitHub Pages                             | Accepted |
+| 0028 | Graph warnings and the `maintain` tool                | Accepted |
+| 0029 | Viewer: one renderer and a UI stack                   | Accepted |
+| 0030 | Viewer: a Tree view you open in place                 | Accepted |
+| 0031 | Removing a link: `remove` on `link`                   | Accepted |
 
 ## Template
 
